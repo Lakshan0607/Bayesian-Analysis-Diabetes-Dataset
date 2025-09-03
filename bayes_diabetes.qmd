@@ -1,0 +1,60 @@
+
+---
+title: "Bayesian Modeling of Diabetes Dataset"
+author: "Lakshan Fernando"
+format: pdf
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+# Packages
+library(readr); library(dplyr); library(ggplot2)
+library(brms); library(bayesplot); library(loo); library(GGally)
+
+# Load processed standardized data
+df <- read_csv("/mnt/data/bayes_project_outputs/processed_dataset.csv")
+target <- "Outcome"
+
+# Quick EDA
+summary(df)
+GGally::ggpairs(df[sample(1:nrow(df), min(200, nrow(df))), ])
+
+# Bayesian logistic regression (weakly informative priors)
+formula <- as.formula(paste(target, "~ ."))
+priors <- c(
+  set_prior("normal(0, 1.5)", class="b"),
+  set_prior("normal(0, 2.5)", class="Intercept")
+)
+
+fit <- brm(formula, data=df, family=bernoulli(link="logit"),
+           prior=priors, chains=4, iter=4000, warmup=2000,
+           seed=42, cores=4)
+
+print(fit)
+summary(fit)
+plot(fit)
+
+# Model comparison (optional alternative priors or reduced model)
+fit_reduced <- brm(as.formula(paste(target, "~ Glucose + BMI + Age")),
+                   data=df, family=bernoulli(), prior=priors,
+                   chains=4, iter=4000, warmup=2000, seed=42, cores=4)
+
+loo_compare(loo(fit), loo(fit_reduced))
+waic(fit); waic(fit_reduced)
+
+# Posterior predictive checks
+pp_check(fit, type="bars", ndraws=200)
+pp_check(fit, type="stat", stat="mean")
+
+# Predictions
+pred <- posterior_epred(fit, ndraws=1000)
+pred_prob <- apply(pred, 2, mean)
+hist(pred_prob, main="Posterior Mean Predicted Probability", xlab="P(Outcome=1)")
+
+# Save key outputs
+saveRDS(fit, "fit_bayes_logit.rds")
+saveRDS(fit_reduced, "fit_bayes_logit_reduced.rds")
+```
